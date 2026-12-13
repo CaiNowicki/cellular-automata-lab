@@ -24,10 +24,12 @@ from ui.pygame_view import PygameView  # noqa: E402
 
 SCALE = 0.6           # output size relative to the window
 FRAME_MS = 100        # one simulated "tick" of the recording
+# Outline of the arrow pointer drawn onto frames, relative to its tip.
 CURSOR = [(0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12)]
 
 
 def load_font(size: int):
+    """A bold font for captions, falling back to Pillow's built-in one."""
     for name in ("DejaVuSans-Bold.ttf", "Arial Bold.ttf", "arialbd.ttf"):
         try:
             return ImageFont.truetype(name, size)
@@ -37,6 +39,12 @@ def load_font(size: int):
 
 
 class Recorder:
+    """Drives a ``PygameView`` like a user would and collects GIF frames.
+
+    Clicks are real pygame events sent through ``view.handle_event``, so
+    the recording shows the actual interface behaving as it does live.
+    """
+
     def __init__(self, view: PygameView) -> None:
         self.view = view
         self.frames: list[Image.Image] = []
@@ -47,6 +55,8 @@ class Recorder:
 
     # -- capturing ------------------------------------------------------
     def snap(self, ms: int = FRAME_MS) -> None:
+        """Draw the window and keep it as a frame shown for ``ms``, adding
+        the caption and the pointer."""
         self.view.draw()
         raw = pygame.image.tostring(self.view.screen, "RGB")
         image = Image.frombytes("RGB", self.view.size, raw)
@@ -67,10 +77,12 @@ class Recorder:
         self.durations.append(ms)
 
     def hold(self, ms: int) -> None:
+        """Keep the current picture on screen for ``ms``."""
         self.snap(ms)
 
     # -- input ----------------------------------------------------------
     def move(self, target, steps: int = 6) -> None:
+        """Glide the drawn pointer to ``target`` over a few frames."""
         sx, sy = self.cursor
         tx, ty = target
         for i in range(1, steps + 1):
@@ -80,18 +92,25 @@ class Recorder:
             self.snap(40)
 
     def click(self, target, button: int = 1) -> None:
+        """Move to ``target`` and click there."""
         self.move(target)
         for kind in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             self.view.handle_event(pygame.event.Event(kind, pos=target, button=button))
         self.snap(250)
 
     def choose(self, dropdown, option: str) -> None:
+        """Open ``dropdown`` and click ``option``."""
         self.click(dropdown.rect.center)
         index = dropdown.options().index(option)
         self.hold(500)
         self.click(dropdown.item_rects()[index].center)
 
     def run(self, generations: int, ms: int = FRAME_MS) -> None:
+        """Record ``generations`` frames, stepping once per frame while running.
+
+        Stepping per frame, rather than by real time, makes the GIF the same
+        on every machine.
+        """
         sim = self.view.simulation
         for _ in range(generations):
             if sim.running:
@@ -99,6 +118,7 @@ class Recorder:
             self.snap(ms)
 
     def save(self, path: Path) -> None:
+        """Write the frames as a looping GIF."""
         # One shared palette, built from frames across the whole recording so
         # every colour that appears (button text included) gets an entry.
         samples = self.frames[::max(1, len(self.frames) // 12)]
@@ -114,6 +134,7 @@ class Recorder:
 
 
 def main() -> None:
+    """Script the tour shown in the README."""
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "demo.gif"
     args = parse_args(["--rows", "40", "--cols", "56", "--cell-size", "12"])
     view = PygameView(build_controller(args), cell_size=args.cell_size)

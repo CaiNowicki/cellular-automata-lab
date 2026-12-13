@@ -8,7 +8,7 @@ import pygame
 
 Color = Tuple[int, int, int]
 
-# Palette
+# Palette: dark greys for the interface, amber for live cells and highlights.
 BACKGROUND: Color = (24, 26, 33)
 GRID_LINE: Color = (44, 48, 58)
 DEAD: Color = (32, 35, 44)
@@ -22,7 +22,9 @@ BUTTON_HOVER: Color = (78, 84, 100)
 ACCENT: Color = (196, 160, 20)
 ERROR: Color = (235, 100, 90)
 
+# Tried in order; pygame falls back to its own font if none is installed.
 FONT_FAMILIES = "dejavusans,arial,helvetica"
+# Font role -> (point size, bold).
 FONT_SIZES = {"title": (20, True), "body": (16, False), "small": (13, False)}
 
 
@@ -43,6 +45,7 @@ class Painter:
         }
 
     def font(self, name: str) -> pygame.font.Font:
+        """The loaded font for a role in ``FONT_SIZES``."""
         return self.fonts[name]
 
     def fit(self, text: str, font: str, max_width: Optional[int]) -> str:
@@ -56,10 +59,12 @@ class Painter:
 
     def render(self, text: str, font: str = "small", color: Color = TEXT,
                max_width: Optional[int] = None) -> pygame.Surface:
+        """Text as a new surface, shortened to ``max_width`` if given."""
         return self.fonts[font].render(self.fit(text, font, max_width), True, color)
 
     def text(self, text: str, pos: Tuple[int, int], font: str = "body",
              color: Color = TEXT) -> None:
+        """Draw text with its top-left corner at ``pos``."""
         self.surface.blit(self.render(text, font, color), pos)
 
     def text_in(self, text: str, rect: pygame.Rect, align: str = "center",
@@ -79,6 +84,7 @@ class Painter:
 
     def wrapped(self, text: str, pos: Tuple[int, int], width: int,
                 font: str = "small", color: Color = TEXT, line_height: int = 17) -> None:
+        """Draw text from ``pos``, breaking lines between words to fit ``width``."""
         f = self.fonts[font]
         x, y = pos
         line = ""
@@ -94,4 +100,5 @@ class Painter:
             self.text(line, (x, y), font, color)
 
     def box(self, rect: pygame.Rect, color: Color, radius: int = 0) -> None:
+        """Fill a rectangle, with rounded corners if ``radius`` > 0."""
         pygame.draw.rect(self.surface, color, rect, border_radius=radius)

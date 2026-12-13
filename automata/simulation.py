@@ -7,9 +7,10 @@ from typing import Iterable, List, Optional, Set, Tuple
 import numpy as np
 
 from .grid import Boundary
-from .interfaces import CellGrid, Coordinate
+from .interfaces import CellGrid
 from .rules import CONWAY, AutomatonRule
 from .timing import PopulationHistory, StepTimer
+from .types import Coordinate
 
 
 class Simulation:
@@ -78,13 +79,16 @@ class Simulation:
     # Run control
     # ------------------------------------------------------------------ #
     def start(self) -> None:
+        """Resume automatic stepping in ``update``."""
         self.running = True
 
     def pause(self) -> None:
+        """Stop automatic stepping and drop any partly elapsed step time."""
         self.running = False
         self.timer.reset()
 
     def toggle_running(self) -> bool:
+        """Start if paused, pause if running. Returns the new running state."""
         if self.running:
             self.pause()
         else:
@@ -93,6 +97,7 @@ class Simulation:
 
     @property
     def speed(self) -> float:
+        """Generations per second, clamped to [MIN_SPEED, MAX_SPEED]."""
         return self.timer.rate
 
     @speed.setter
@@ -100,9 +105,11 @@ class Simulation:
         self.timer.rate = value
 
     def faster(self, factor: float = 1.5) -> float:
+        """Multiply the speed by ``factor`` (within limits). Returns the new speed."""
         return self.timer.scale(factor)
 
     def slower(self, factor: float = 1.5) -> float:
+        """Divide the speed by ``factor`` (within limits). Returns the new speed."""
         return self.timer.scale(1 / factor)
 
     # ------------------------------------------------------------------ #
@@ -110,6 +117,7 @@ class Simulation:
     # ------------------------------------------------------------------ #
     @property
     def cells(self) -> np.ndarray:
+        """A read-only view of the current cell states."""
         return self.grid.cells
 
     @property
@@ -126,9 +134,11 @@ class Simulation:
 
     @property
     def population_history(self) -> List[int]:
+        """Population at each recent generation, oldest first (bounded)."""
         return self.history.values()
 
     def is_alive(self, row: int, col: int) -> bool:
+        """Whether one cell is alive (coordinates follow the boundary)."""
         return self.grid.get(row, col)
 
     def live_cells(self) -> Set[Coordinate]:
@@ -138,17 +148,20 @@ class Simulation:
     # Replacing the grid's contents: these start a new run at generation 0
     # ------------------------------------------------------------------ #
     def clear(self) -> None:
+        """Empty the grid and pause: there is nothing left to run."""
         self.pause()
         self.grid.clear()
         self._restart_counters()
 
     def randomize(self, density: float = 0.3,
                   rng: Optional[np.random.Generator] = None) -> None:
+        """Fill the grid at random (see ``Grid.randomize``). Keeps running if running."""
         self.grid.randomize(density, rng)
         self._restart_counters()
 
     def load_pattern(self, cells: Iterable[Coordinate], row: int, col: int,
                      clear: bool = True) -> None:
+        """Put a pattern's cells at (row, col) offsets, by default on an empty grid."""
         if clear:
             self.grid.clear()
         self.grid.place(cells, row, col)
@@ -157,12 +170,16 @@ class Simulation:
     # ------------------------------------------------------------------ #
     # Editing the current run: the generation count carries on
     # ------------------------------------------------------------------ #
+    # An edit changes the population without adding a generation, so it
+    # corrects the latest history entry instead of appending a new one.
     def toggle_cell(self, row: int, col: int) -> bool:
+        """Flip one cell and return its new state."""
         alive = self.grid.toggle(row, col)
         self.history.replace_latest(self.grid.population)
         return alive
 
     def set_cell(self, row: int, col: int, alive: bool) -> None:
+        """Set one cell's state."""
         self.grid.set(row, col, alive)
         self.history.replace_latest(self.grid.population)
 
@@ -172,12 +189,15 @@ class Simulation:
         self.history.replace_latest(self.grid.population)
 
     def set_rule(self, rule: AutomatonRule) -> None:
+        """Switch rules mid-run; the next step uses the new rule."""
         self.rule = rule
 
     def set_boundary(self, boundary: Boundary) -> None:
+        """Switch edge behaviour mid-run; the cells themselves are unchanged."""
         self.grid.boundary = Boundary(boundary)
 
     def _restart_counters(self) -> None:
+        """Begin a new run: generation 0, fresh timer and population history."""
         self.generation = 0
         self.timer.reset()
         self.history.reset(self.grid.population)

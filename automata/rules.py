@@ -24,10 +24,19 @@ class AutomatonRule(ABC):
         """Return whether a cell is alive in the next generation."""
 
     def apply(self, states: np.ndarray, neighbor_counts: np.ndarray) -> np.ndarray:
+        """Next states for a whole grid, as a new boolean array.
+
+        ``states`` and ``neighbor_counts`` have the same shape. This default
+        calls ``next_state`` once per cell: correct for any rule, but slow.
+        """
         vectorised = np.vectorize(self.next_state, otypes=[bool])
         return vectorised(states, neighbor_counts)
 
 
+# Rule notation, e.g. "B36/S23": the digits after B are the neighbor counts
+# that bring a dead cell to life, the digits after S those that keep a live
+# cell alive. Either list may be empty ("B2/S" is Seeds). Some sources write
+# survival first ("23/3" or "S23/B3"); the second pattern accepts "S23/B3".
 _NOTATION = re.compile(r"^\s*B([0-8]*)\s*/\s*S([0-8]*)\s*$", re.IGNORECASE)
 _SURVIVAL_FIRST = re.compile(r"^\s*S([0-8]*)\s*/\s*B([0-8]*)\s*$", re.IGNORECASE)
 
@@ -70,11 +79,13 @@ class LifeLikeRule(AutomatonRule):
 
     @property
     def notation(self) -> str:
+        """Canonical B/S notation, digits sorted: ``B36/S23``."""
         birth = "".join(str(n) for n in sorted(self.birth))
         survival = "".join(str(n) for n in sorted(self.survival))
         return f"B{birth}/S{survival}"
 
     def next_state(self, alive: bool, neighbors: int) -> bool:
+        """Survive if alive and the count is in S; be born if dead and it is in B."""
         if alive:
             return neighbors in self.survival
         return neighbors in self.birth
@@ -86,6 +97,8 @@ class LifeLikeRule(AutomatonRule):
         return self._table[index]
 
     def __eq__(self, other: object) -> bool:
+        """Rules are equal when they behave the same; the name is ignored,
+        so ``LifeLikeRule.from_notation("B3/S23") == CONWAY``."""
         if not isinstance(other, LifeLikeRule):
             return NotImplemented
         return self.birth == other.birth and self.survival == other.survival
@@ -100,6 +113,9 @@ class LifeLikeRule(AutomatonRule):
         return self.name if self.name == self.notation else f"{self.name} ({self.notation})"
 
 
+# --------------------------------------------------------------------- #
+# Presets
+# --------------------------------------------------------------------- #
 CONWAY = LifeLikeRule.from_notation("B3/S23", name="Conway's Life")
 HIGHLIFE = LifeLikeRule.from_notation("B36/S23", name="HighLife")
 SEEDS = LifeLikeRule.from_notation("B2/S", name="Seeds")

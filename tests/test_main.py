@@ -1,3 +1,5 @@
+"""Command-line options and the starting state they produce."""
+
 import pytest
 
 from automata import HIGHLIFE, Boundary

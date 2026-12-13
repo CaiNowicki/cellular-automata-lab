@@ -1,3 +1,5 @@
+"""Grid storage: cell access, boundaries, bulk edits and neighbor counting."""
+
 import numpy as np
 import pytest
 

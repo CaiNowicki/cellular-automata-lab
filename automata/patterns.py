@@ -1,11 +1,15 @@
-"""Predefined starting configurations."""
+"""Predefined starting configurations.
+
+Patterns are drawn as plaintext art below, which keeps them easy to read
+and check against references such as the LifeWiki.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, FrozenSet, Iterable, List, Tuple
+from typing import Dict, FrozenSet, Iterator, List
 
-Coordinate = Tuple[int, int]
+from .types import Coordinate
 
 
 @dataclass(frozen=True)
@@ -20,7 +24,13 @@ class Pattern:
 
     @classmethod
     def from_text(cls, name: str, text: str, **kwargs) -> "Pattern":
-        """Build a pattern from plaintext art: ``O`` (or ``*``) is alive."""
+        """Build a pattern from plaintext art.
+
+        ``O``, ``*`` or ``#`` is a live cell; any other character (normally
+        ``.``) is dead. Leading indentation is ignored, so the art can be
+        indented to match the code around it. Extra keyword arguments are
+        passed to the constructor (``description``, ``category``, ...).
+        """
         lines = [line.strip() for line in text.strip("\n").splitlines()]
         cells = frozenset(
             (r, c)
@@ -34,10 +44,12 @@ class Pattern:
 
     @property
     def height(self) -> int:
+        """Rows spanned by the pattern's bounding box."""
         return max(r for r, _ in self.cells) + 1
 
     @property
     def width(self) -> int:
+        """Columns spanned by the pattern's bounding box."""
         return max(c for _, c in self.cells) + 1
 
     def centered_origin(self, rows: int, cols: int) -> Coordinate:
@@ -151,24 +163,29 @@ class PatternLibrary:
 
     @classmethod
     def default(cls) -> "PatternLibrary":
+        """A library holding every built-in pattern, in menu order."""
         library = cls()
         for pattern in _BUILT_INS:
             library.add(pattern)
         return library
 
     def add(self, pattern: Pattern) -> None:
+        """Add a pattern, replacing any pattern with the same name."""
         self.patterns[pattern.name] = pattern
 
     def get(self, name: str) -> Pattern:
+        """Look up a pattern by name, ignoring case. Raises KeyError."""
         for key, pattern in self.patterns.items():
             if key.lower() == name.strip().lower():
                 return pattern
         raise KeyError(f"no pattern named {name!r}")
 
     def names(self) -> List[str]:
+        """Pattern names in the order they were added."""
         return list(self.patterns)
 
     def by_category(self, category: str) -> List[Pattern]:
+        """Every pattern in one category, such as "Oscillator"."""
         return [p for p in self.patterns.values() if p.category == category]
 
     def __contains__(self, name: str) -> bool:
@@ -178,7 +195,7 @@ class PatternLibrary:
             return False
         return True
 
-    def __iter__(self) -> Iterable[Pattern]:
+    def __iter__(self) -> Iterator[Pattern]:
         return iter(self.patterns.values())
 
     def __len__(self) -> int:

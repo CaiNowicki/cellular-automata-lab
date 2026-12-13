@@ -1,3 +1,5 @@
+"""B/S rule parsing, presets, and the vectorised rule matching the scalar one."""
+
 import numpy as np
 import pytest
 
