@@ -131,7 +131,8 @@ cellular-automata-lab/
 │   └── painter.py          Painter, theme colours
 ├── scripts/
 │   ├── benchmark.py        nested loops versus NumPy
-│   └── record_demo.py      regenerates docs/demo.gif
+│   ├── record_demo.py      regenerates docs/demo.gif
+│   └── smoke_test.py       opens the window headlessly (used by CI)
 ├── tests/
 └── docs/
     ├── architecture.md     UML class diagram and design decisions

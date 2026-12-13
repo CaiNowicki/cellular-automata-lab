@@ -21,8 +21,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
         include:
+          # Python 3.9 is past end of life and has no build for the newest
+          # Ubuntu runner, so it runs on the last Ubuntu that still has one.
+          - os: ubuntu-24.04
+            python-version: "3.9"
           - os: windows-latest
             python-version: "3.12"
           - os: macos-latest
@@ -53,17 +57,7 @@ jobs:
 
       - name: Launch smoke test
         # Builds the default window and draws a few frames without a display.
-        shell: python
-        run: |
-          from main import build_controller, parse_args
-          from ui.pygame_view import PygameView
-          view = PygameView(build_controller(parse_args([])))
-          view.open()
-          for _ in range(30):
-              view.simulation.update(1 / 30)
-              view.draw()
-          assert view.simulation.generation > 0, "simulation did not advance"
-          print("Window drew 30 frames; generation", view.simulation.generation)
+        run: python scripts/smoke_test.py
 
       - name: Benchmark implementations agree
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
