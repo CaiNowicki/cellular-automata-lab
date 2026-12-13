@@ -1,5 +1,7 @@
 # Cellular Automata Lab
 
+[![Tests](https://github.com/CaiNowicki/cellular-automata-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/CaiNowicki/cellular-automata-lab/actions/workflows/tests.yml)
+
 An interactive, extensible cellular automata simulator built in Python with
 NumPy and Pygame. It runs Conway's Game of Life and any other "Life-like"
 rule. It is built to show object-oriented design, separation of concerns,
@@ -59,7 +61,9 @@ python main.py --random 0.3 --speed 20
 - **Preset patterns:** block, beehive, blinker, toad, beacon, pulsar,
   glider, lightweight spaceship, Gosper glider gun, R-pentomino, acorn,
   diehard, and the HighLife replicator
-- **Boundaries:** wrapping (toroidal) or dead edges, switchable mid-run
+- **Boundaries:** wrapping (toroidal) or dead edges, switchable mid-run.
+  Even 1×1 and 2×2 grids have defined, tested behaviour (see
+  [architecture.md](docs/architecture.md#very-small-wrapped-grids))
 - **Auto-pause:** stops when the grid dies out or settles into a still life
 
 ### Controls
@@ -195,15 +199,20 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-185 tests. The model and controller tests need no display, and the window
+258 tests. The model and controller tests need no display, and the window
 tests run Pygame on a hidden display, so the suite also runs on a server.
+GitHub Actions runs it on every push and pull request: Python 3.9 to 3.13
+on Ubuntu, plus Windows and macOS. CI also opens the real window on a
+hidden display and draws 30 frames.
 They check:
 
 - **Engine behaviour:** an empty grid stays empty, an isolated cell dies,
   a block is still, a blinker alternates, and a glider moves one diagonal
   cell every four generations.
 - **Boundaries:** wrapping and fixed edges, both checked across every edge
-  and corner.
+  and corner. Grids as small as 1×1 are checked too: on a tiny wrapped grid
+  neighbors are counted by position, and a property test checks that such a
+  grid evolves exactly like a larger grid tiled with copies of it.
 - **Custom rules:** the engine produces every birth and survival count of
   every rule.
 - **Synchronous updates:** the engine matches a reference implementation
@@ -255,13 +264,19 @@ python scripts/benchmark.py
 - Zoom and pan for grids larger than the window
 - Multi-state rules, such as Brian's Brain and Wireworld
 
-## Background
+## Development history and authorship
 
-This project combines two earlier experiments: a Pygame Game of Life with
-wrapping edges, and a Colab notebook that tried object-oriented cells,
-NumPy grids and Plotly/Matplotlib interaction. It keeps Pygame for the
-interface and rebuilds the engine around a clean model/interface split and
-pluggable rules.
+This is the third iteration of the project. It follows a hand-written 2020
+Pygame Game of Life and a Colab notebook that experimented with clickable
+grids in Plotly and Matplotlib.
+
+The author, Cai Nowicki, set the objective, the step-by-step plan, the
+architecture and the review rounds. The code, tests and documentation in
+this repository were written with **Claude Code**, Anthropic's AI coding
+agent, following that plan.
+
+[docs/development.md](docs/development.md) covers what changed between
+versions, what carried over, and how the AI-assisted work was checked.
 
 ## License
 

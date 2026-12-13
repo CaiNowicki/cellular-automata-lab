@@ -370,6 +370,46 @@ around the array before neighbors are counted: a copy of the opposite
 edge, or zeros. The rules and the simulation are unaware of either, and
 the boundary can be switched mid-run.
 
+#### Very small wrapped grids
+
+On a wrapped grid smaller than 3 cells in some direction, several of a
+cell's eight neighbor positions land on the same physical cell. On a grid
+only 1 cell wide or tall, some of them land on the cell itself.
+
+**The defined behaviour is to count by position, not by distinct cell.**
+Each of the eight offsets contributes once, whichever cell it lands on:
+
+| Wrapped grid | Live cells | Neighbor counts |
+|---|---|---|
+| 1×1 | the only cell | 8: it is all eight of its own neighbors |
+| 1×2 | `(0,0)` | `(0,0)`: 2 (itself, from above and below); `(0,1)`: 6 |
+| 2×2 | `(0,0)` | `(0,0)`: 0; `(0,1)` and `(1,0)`: 2; `(1,1)`: 4 |
+| 2×2 | all four | 8 each |
+| 3×3 or larger | any | every neighbor is a distinct cell, as usual |
+
+The reason is that a wrapped grid stands for the infinite plane tiled with
+copies of itself. Counting by position gives each cell exactly the count it
+would have in that infinite periodic pattern. So a tiny torus evolves
+exactly like any larger torus made of copies of it, whose neighbors are all
+distinct. Counting distinct cells instead would break that equivalence. It
+would also make the fast vectorised count, which pads by copying the
+opposite edge, disagree with the coordinate-by-coordinate count.
+
+Some consequences, all covered in `tests/test_small_grids.py`:
+
+- A lone live cell on a 1×1 torus has 8 live neighbors, as every cell in an
+  all-live plane would. It dies under Conway's Life, and survives forever
+  under Day & Night, whose survival set includes 8.
+- On a 1×3 torus, one live cell fills the row in one generation: its
+  neighbors see it 3 times, and it sees itself twice. The full row then
+  dies, because every cell has 8 live neighbors.
+- The property test `test_small_torus_matches_its_tiling` runs 1×1 through
+  3×3 grids under all four preset rules. For each, it checks against a 3×3
+  tiling of the same grid, generation by generation.
+
+With **dead edges** nothing wraps. Positions off the grid count as dead,
+and every remaining neighbor is a distinct cell other than the cell itself.
+
 ### How do you ensure that generation updates are synchronous?
 
 Every cell's next state must come from the previous generation. A
@@ -475,6 +515,7 @@ Run it yourself with `python scripts/benchmark.py`.
 |---|---|
 | `tests/test_engine.py` | The engine behaviour table: empty grid, isolated cell, block, blinker, glider, wrapping and fixed boundaries, custom rules, synchronous updates, generation and population tracking |
 | `tests/test_interfaces.py` | `CellGrid`: a set-based `SparseGrid` runs through the unchanged engine with identical results |
+| `tests/test_small_grids.py` | 1×1 to 3×3 grids: exact counts by position, when a cell is its own neighbor, and a tiny torus evolving exactly like a tiling of itself |
 | `tests/test_grid.py` | Coordinates, boundary resolution, neighbor sets, vectorised versus scalar counts, seeded randomness |
 | `tests/test_rules.py` | Transition tables, B/S parsing and validation, Day & Night symmetry, vectorised versus scalar rule |
 | `tests/test_simulation.py` | Known patterns (oscillator periods, Diehard dies at generation 130, Gosper gun, HighLife replicator), speed, auto-pause, history |
