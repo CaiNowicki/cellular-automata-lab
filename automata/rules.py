@@ -49,6 +49,11 @@ class LifeLikeRule(AutomatonRule):
             if not 0 <= count <= 8:
                 raise ValueError(f"neighbor count {count} is outside 0-8")
         self.name = name or self.notation
+        # Lookup table indexed by alive * 9 + neighbors: entries 0-8 are the
+        # birth conditions, entries 9-17 the survival conditions.
+        self._table = np.zeros(18, dtype=bool)
+        self._table[list(self.birth)] = True
+        self._table[[9 + n for n in self.survival]] = True
 
     @classmethod
     def from_notation(cls, notation: str, name: str | None = None) -> "LifeLikeRule":
@@ -75,9 +80,10 @@ class LifeLikeRule(AutomatonRule):
         return neighbors in self.birth
 
     def apply(self, states: np.ndarray, neighbor_counts: np.ndarray) -> np.ndarray:
-        born = ~states & np.isin(neighbor_counts, list(self.birth))
-        survives = states & np.isin(neighbor_counts, list(self.survival))
-        return born | survives
+        # One table lookup per cell. This is several times faster than
+        # testing set membership with np.isin, and works for any B/S rule.
+        index = states.astype(np.uint8) * 9 + neighbor_counts.astype(np.uint8)
+        return self._table[index]
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, LifeLikeRule):

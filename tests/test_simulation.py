@@ -124,8 +124,8 @@ def test_population_history_tracks_steps_and_edits():
 
 
 def test_history_is_bounded():
-    sim = simulation_with("Blinker")
-    sim.history_limit = 5
+    sim = Simulation(Grid(20), history_limit=5)
+    sim.load_pattern(LIBRARY.get("Blinker").cells, 5, 5)
     for _ in range(20):
         sim.step()
     assert len(sim.population_history) == 5

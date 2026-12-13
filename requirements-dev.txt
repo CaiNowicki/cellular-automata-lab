@@ -1,1 +1,2 @@
 pytest>=7
+Pillow>=10   # only for scripts/record_demo.py
