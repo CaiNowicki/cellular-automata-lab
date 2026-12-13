@@ -2,72 +2,77 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Iterable, List, Optional, Set, Tuple
 
 import numpy as np
 
-from .grid import Boundary, Grid
+from .grid import Boundary
+from .interfaces import CellGrid, Coordinate
 from .rules import CONWAY, AutomatonRule
+from .timing import PopulationHistory, StepTimer
 
 
 class Simulation:
     """Owns a grid and a rule, and moves the grid forward in time.
 
     The simulation knows nothing about rendering. A front end calls
-    ``update(elapsed_seconds)`` once per frame; the simulation decides how
-    many generations that time span is worth at the current speed.
+    ``update(elapsed_seconds)`` once per frame; the simulation's
+    ``StepTimer`` decides how many generations that time is worth.
+
+    It depends only on the ``CellGrid`` and ``AutomatonRule`` interfaces.
+    Front ends should read state through the properties here (``cells``,
+    ``shape``, ``boundary``, ``is_alive``) rather than reaching into
+    ``grid``.
     """
 
     MIN_SPEED = 0.5    # generations per second
     MAX_SPEED = 60.0
     DEFAULT_SPEED = 8.0
 
-    def __init__(self, grid: Grid, rule: AutomatonRule = CONWAY,
-                 speed: float = DEFAULT_SPEED, history_limit: int = 500) -> None:
+    def __init__(self, grid: CellGrid, rule: AutomatonRule = CONWAY,
+                 speed: float = DEFAULT_SPEED, history_limit: int = 500,
+                 auto_pause: bool = True) -> None:
         self.grid = grid
         self.rule = rule
         self.generation = 0
         self.running = False
-        self._speed = self._clamp_speed(speed)
-        self._accumulator = 0.0
-        self.history_limit = history_limit
-        self.population_history: List[int] = [grid.population]
+        self.auto_pause = auto_pause  # pause when extinct or still
+        self.timer = StepTimer(speed, self.MIN_SPEED, self.MAX_SPEED)
+        self.history = PopulationHistory(grid.population, history_limit)
 
     # ------------------------------------------------------------------ #
     # Stepping
     # ------------------------------------------------------------------ #
     def step(self) -> bool:
-        """Advance exactly one generation. Returns whether anything changed."""
+        """Advance exactly one generation. Returns whether anything changed.
+
+        Synchronous by construction: neighbor counts are computed for every
+        cell from the current generation, the rule returns a brand-new
+        array, and that array replaces the grid in a single assignment.
+        """
         current = self.grid.cells
         next_states = self.rule.apply(current, self.grid.neighbor_counts())
         changed = not np.array_equal(current, next_states)
         self.grid.set_cells(next_states)
         self.generation += 1
-        self._record_population()
+        self.history.record(self.grid.population)
         return changed
 
     def update(self, elapsed: float) -> int:
         """Advance as many generations as ``elapsed`` seconds allow.
 
-        Does nothing while paused. Pauses automatically when the grid dies
-        out or reaches a still life. Returns the number of generations run.
+        Does nothing while paused. With ``auto_pause`` on, pauses when the
+        grid dies out or reaches a still life. Returns the generations run.
         """
         if not self.running:
             return 0
-        self._accumulator += max(0.0, elapsed)
-        interval = 1.0 / self._speed
-        steps = 0
-        # Cap catch-up work so a long stall can't freeze the program.
-        while self._accumulator >= interval and steps < 10:
-            self._accumulator -= interval
-            steps += 1
+        due = self.timer.due(elapsed)
+        for done in range(1, due + 1):
             changed = self.step()
-            if self.population == 0 or not changed:
+            if self.auto_pause and (not changed or self.population == 0):
                 self.pause()
-                break
-        if steps == 10:
-            self._accumulator = 0.0
-        return steps
+                return done
+        return due
 
     # ------------------------------------------------------------------ #
     # Run control
@@ -77,7 +82,7 @@ class Simulation:
 
     def pause(self) -> None:
         self.running = False
-        self._accumulator = 0.0
+        self.timer.reset()
 
     def toggle_running(self) -> bool:
         if self.running:
@@ -88,51 +93,83 @@ class Simulation:
 
     @property
     def speed(self) -> float:
-        return self._speed
+        return self.timer.rate
 
     @speed.setter
     def speed(self, value: float) -> None:
-        self._speed = self._clamp_speed(value)
+        self.timer.rate = value
 
     def faster(self, factor: float = 1.5) -> float:
-        self.speed = self._speed * factor
-        return self._speed
+        return self.timer.scale(factor)
 
     def slower(self, factor: float = 1.5) -> float:
-        self.speed = self._speed / factor
-        return self._speed
-
-    @classmethod
-    def _clamp_speed(cls, value: float) -> float:
-        return float(min(cls.MAX_SPEED, max(cls.MIN_SPEED, value)))
+        return self.timer.scale(1 / factor)
 
     # ------------------------------------------------------------------ #
-    # Grid editing (each resets the generation count)
+    # Read-only state for front ends
+    # ------------------------------------------------------------------ #
+    @property
+    def cells(self) -> np.ndarray:
+        return self.grid.cells
+
+    @property
+    def shape(self) -> Tuple[int, int]:
+        return self.grid.shape
+
+    @property
+    def boundary(self) -> Boundary:
+        return self.grid.boundary
+
+    @property
+    def population(self) -> int:
+        return self.grid.population
+
+    @property
+    def population_history(self) -> List[int]:
+        return self.history.values()
+
+    def is_alive(self, row: int, col: int) -> bool:
+        return self.grid.get(row, col)
+
+    def live_cells(self) -> Set[Coordinate]:
+        return self.grid.live_cells()
+
+    # ------------------------------------------------------------------ #
+    # Replacing the grid's contents: these start a new run at generation 0
     # ------------------------------------------------------------------ #
     def clear(self) -> None:
         self.pause()
         self.grid.clear()
-        self._reset_counters()
+        self._restart_counters()
 
     def randomize(self, density: float = 0.3,
                   rng: Optional[np.random.Generator] = None) -> None:
         self.grid.randomize(density, rng)
-        self._reset_counters()
+        self._restart_counters()
 
+    def load_pattern(self, cells: Iterable[Coordinate], row: int, col: int,
+                     clear: bool = True) -> None:
+        if clear:
+            self.grid.clear()
+        self.grid.place(cells, row, col)
+        self._restart_counters()
+
+    # ------------------------------------------------------------------ #
+    # Editing the current run: the generation count carries on
+    # ------------------------------------------------------------------ #
     def toggle_cell(self, row: int, col: int) -> bool:
         alive = self.grid.toggle(row, col)
-        self._sync_population()
+        self.history.replace_latest(self.grid.population)
         return alive
 
     def set_cell(self, row: int, col: int, alive: bool) -> None:
         self.grid.set(row, col, alive)
-        self._sync_population()
+        self.history.replace_latest(self.grid.population)
 
-    def load_pattern(self, cells, row: int, col: int, clear: bool = True) -> None:
-        if clear:
-            self.grid.clear()
+    def stamp(self, cells: Iterable[Coordinate], row: int, col: int) -> None:
+        """Add a pattern's cells to the grid without clearing or restarting."""
         self.grid.place(cells, row, col)
-        self._reset_counters()
+        self.history.replace_latest(self.grid.population)
 
     def set_rule(self, rule: AutomatonRule) -> None:
         self.rule = rule
@@ -140,26 +177,10 @@ class Simulation:
     def set_boundary(self, boundary: Boundary) -> None:
         self.grid.boundary = Boundary(boundary)
 
-    # ------------------------------------------------------------------ #
-    # Statistics
-    # ------------------------------------------------------------------ #
-    @property
-    def population(self) -> int:
-        return self.grid.population
-
-    def _reset_counters(self) -> None:
+    def _restart_counters(self) -> None:
         self.generation = 0
-        self._accumulator = 0.0
-        self.population_history = [self.grid.population]
-
-    def _record_population(self) -> None:
-        self.population_history.append(self.grid.population)
-        if len(self.population_history) > self.history_limit:
-            del self.population_history[0]
-
-    def _sync_population(self) -> None:
-        """After a manual edit, the latest history entry should match the grid."""
-        self.population_history[-1] = self.grid.population
+        self.timer.reset()
+        self.history.reset(self.grid.population)
 
     def __repr__(self) -> str:
         return (f"Simulation(rule={self.rule}, generation={self.generation}, "

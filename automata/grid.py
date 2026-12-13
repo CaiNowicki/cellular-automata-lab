@@ -7,7 +7,7 @@ matrix of ``Cell`` objects. See ``docs/architecture.md`` for the reasoning.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Iterable, Optional, Tuple
+from typing import Iterable, Optional, Set, Tuple
 
 import numpy as np
 
@@ -15,10 +15,29 @@ Coordinate = Tuple[int, int]
 
 
 class Boundary(Enum):
-    """How the grid treats cells beyond its edges."""
+    """How the grid treats cells beyond its edges.
+
+    Each member carries its own behaviour, so ``Grid`` never branches on the
+    boundary type. Adding a boundary (for example a mirrored edge) means
+    adding a member and its two cases here, and nothing else.
+    """
 
     WRAP = "wrap"  # toroidal: the top edge touches the bottom, the left the right
     DEAD = "dead"  # everything outside the grid is permanently dead
+
+    def resolve(self, row: int, col: int, rows: int, cols: int) -> Optional[Coordinate]:
+        """Map a coordinate onto a rows x cols grid, or None if it lies outside."""
+        if self is Boundary.WRAP:
+            return row % rows, col % cols
+        if 0 <= row < rows and 0 <= col < cols:
+            return row, col
+        return None
+
+    def pad(self, cells: np.ndarray) -> np.ndarray:
+        """Surround ``cells`` with a one-cell border of what lies beyond the edge."""
+        if self is Boundary.WRAP:
+            return np.pad(cells, 1, mode="wrap")   # copies of the opposite edges
+        return np.pad(cells, 1, mode="constant", constant_values=0)
 
     def __str__(self) -> str:
         return self.value
@@ -84,11 +103,7 @@ class Grid:
 
         Returns ``None`` for coordinates that fall outside a DEAD-bounded grid.
         """
-        if self.boundary is Boundary.WRAP:
-            return row % self.rows, col % self.cols
-        if 0 <= row < self.rows and 0 <= col < self.cols:
-            return row, col
-        return None
+        return self.boundary.resolve(row, col, self.rows, self.cols)
 
     def in_bounds(self, row: int, col: int) -> bool:
         return 0 <= row < self.rows and 0 <= col < self.cols
@@ -138,7 +153,7 @@ class Grid:
         for dr, dc in cells:
             self.set(row + dr, col + dc, True)
 
-    def live_cells(self) -> set:
+    def live_cells(self) -> Set[Coordinate]:
         return {(int(r), int(c)) for r, c in np.argwhere(self._cells)}
 
     # ------------------------------------------------------------------ #
@@ -159,15 +174,13 @@ class Grid:
     def neighbor_counts(self) -> np.ndarray:
         """Live-neighbor count for every cell, computed in one vectorised pass.
 
-        For a WRAP boundary the array is shifted with ``np.roll``. For a DEAD
-        boundary it is padded with a ring of dead cells and sliced, so nothing
-        leaks around the edges.
+        The grid is padded with a one-cell border, then the eight shifted
+        views of the padded array are added together. For a WRAP boundary
+        the border is a copy of the opposite edge, so cells see across it.
+        For a DEAD boundary the border is all zeros, so nothing leaks around
+        the edges.
         """
-        cells = self._cells.astype(np.uint8)
-        if self.boundary is Boundary.WRAP:
-            return sum(np.roll(cells, (dr, dc), axis=(0, 1))
-                       for dr, dc in MOORE_OFFSETS)
-        padded = np.pad(cells, 1, mode="constant", constant_values=0)
+        padded = self.boundary.pad(self._cells.view(np.uint8))
         counts = np.zeros(self.shape, dtype=np.uint8)
         for dr, dc in MOORE_OFFSETS:
             counts += padded[1 + dr:1 + dr + self.rows, 1 + dc:1 + dc + self.cols]

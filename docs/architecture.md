@@ -1,131 +1,485 @@
-# Architecture
+# Architecture and design decisions
 
-Cellular Automata Lab is split into a **model** (`automata/`) that knows
-nothing about graphics, and a **view** (`ui/`) that knows nothing about
-automaton rules. `main.py` wires the two together.
+Cellular Automata Lab has three layers. Each one depends only on the layer
+below it, and only through a small interface.
 
 ```
-             main.py  (parses options, builds the objects)
-                │
-      ┌─────────┴───────────┐
-      ▼                     ▼
- ui/pygame_view.py     automata/
-   PygameView ───────▶  Simulation ──▶ Grid
-   (draws, reads        │              (cell states, neighbors,
-    mouse/keyboard)     │               boundaries)
-                        ├──▶ AutomatonRule ◀── LifeLikeRule
-                        │    (state transitions)
-   PatternLibrary ◀─────┘
-   (starting configurations)
+ ┌─────────────────────────── ui/ (pygame) ───────────────────────────┐
+ │ PygameView ── routes events to ──▶ Widget (Button, Slider,          │
+ │   │                                  Dropdown, GridWidget, Label…) │
+ │   │  Layout (geometry)   Painter (theme + text)   KEY_BINDINGS     │
+ └───┼────────────────────────────────────────────────────────────────┘
+     │ calls commands on
+ ┌───▼──────────────────────── ui/controller.py (no pygame) ──────────┐
+ │ LabController ── RuleCatalog, RuleEditor, StatusMessage            │
+ └───┼────────────────────────────────────────────────────────────────┘
+     │ calls public methods on
+ ┌───▼──────────────────────── automata/ (NumPy only) ────────────────┐
+ │ Simulation ──▶ CellGrid «interface» ◁·· Grid ──▶ Boundary           │
+ │     │      ──▶ AutomatonRule «interface» ◁── LifeLikeRule           │
+ │     │      ──▶ StepTimer, PopulationHistory                         │
+ │ PatternLibrary ──▶ Pattern                                          │
+ └────────────────────────────────────────────────────────────────────┘
 ```
 
-Dependencies point one way: `ui` imports `automata`, and `automata` never
-imports `ui` or `pygame`. You can run, script and test the whole model
-without opening a window, and a different front end could replace the Pygame
-one without changing the engine.
+- **`automata/` (the model)** never imports `ui` or `pygame`.
+- **`ui/controller.py`** holds the application state and the commands. It
+  imports the model but not Pygame, so it runs and is tested without a
+  display.
+- **`ui/` widgets and view** are the only code that touches Pygame.
+- **`main.py`** parses options, builds a `Simulation` and a
+  `LabController`, and opens a `PygameView`.
+
+Two tests run fresh interpreters to check that importing the model, or the
+controller, loads no Pygame.
+
+## Class diagram
+
+```mermaid
+classDiagram
+    direction LR
+
+    class CellGrid {
+        <<interface>>
+        +boundary: Boundary
+        +shape
+        +cells: ndarray
+        +population: int
+        +neighbor_counts() ndarray
+        +set_cells(states)
+        +get() / set() / toggle()
+        +clear() / randomize() / place()
+        +live_cells() set
+    }
+
+    class Grid {
+        -_cells: ndarray~bool~
+        +rows: int
+        +cols: int
+        +neighbors(row, col) list
+        +live_neighbor_count(row, col) int
+    }
+
+    class Boundary {
+        <<enumeration>>
+        WRAP
+        DEAD
+        +resolve(row, col, rows, cols)
+        +pad(cells) ndarray
+    }
+
+    class AutomatonRule {
+        <<interface>>
+        +name: str
+        +next_state(alive, neighbors)* bool
+        +apply(states, neighbor_counts) ndarray
+    }
+
+    class LifeLikeRule {
+        +birth: frozenset~int~
+        +survival: frozenset~int~
+        +notation: str
+        -_table: ndarray~bool~
+        +from_notation(text)$ LifeLikeRule
+    }
+
+    class Simulation {
+        +grid: CellGrid
+        +rule: AutomatonRule
+        +generation: int
+        +running: bool
+        +auto_pause: bool
+        +step() bool
+        +update(elapsed) int
+        +start() / pause() / toggle_running()
+        +speed / faster() / slower()
+        +cells / shape / boundary / population
+        +load_pattern() / stamp()
+        +set_cell() / toggle_cell()
+        +clear() / randomize()
+        +set_rule() / set_boundary()
+    }
+
+    class StepTimer {
+        +rate: float
+        +due(elapsed) int
+        +scale(factor) float
+        +reset()
+    }
+
+    class PopulationHistory {
+        +record(n)
+        +replace_latest(n)
+        +reset(n)
+        +values() list
+    }
+
+    class Pattern {
+        <<dataclass>>
+        +name: str
+        +cells: frozenset~tuple~
+        +rule_hint: str
+        +from_text(name, text)$ Pattern
+        +centered_origin(rows, cols)
+    }
+
+    class PatternLibrary {
+        +default()$ PatternLibrary
+        +get(name) Pattern
+        +names() list
+    }
+
+    class LabController {
+        +simulation: Simulation
+        +message: StatusMessage
+        +toggle_running() / step_once()
+        +clear() / randomize() / set_speed()
+        +paint(cell, alive)
+        +select_pattern() / place_pattern()
+        +stamp_pattern(centre)
+        +select_rule() / cycle_rule()
+        +begin_rule_edit() / submit_rule()
+        +set_boundary() / toggle_boundary()
+    }
+
+    class RuleCatalog {
+        +rules: list
+        +add(rule) LifeLikeRule
+        +get(name) LifeLikeRule
+        +neighbor(rule, delta)
+    }
+
+    class RuleEditor {
+        +active: bool
+        +text: str
+        +type(char) bool
+        +parse() LifeLikeRule
+    }
+
+    class PygameView {
+        +controller: LabController
+        +layout: Layout
+        +widgets: list~Widget~
+        +handle_event(event)
+        +draw()
+        +run(fps)
+    }
+
+    class Widget {
+        <<interface>>
+        +mouse_down(pos, button) bool
+        +mouse_move(pos)
+        +mouse_up(pos)
+        +captures_input: bool
+        +release()
+        +draw(painter, mouse)
+        +draw_overlay(painter, mouse)
+    }
+
+    class Painter {
+        +text() / text_in() / wrapped()
+        +box(rect, color)
+    }
+
+    class Layout {
+        <<dataclass>>
+        +header / body / grid / panel / footer
+        +for_grid(rows, cols, cell_size)$
+    }
+
+    CellGrid <|.. Grid
+    Grid --> Boundary
+    AutomatonRule <|-- LifeLikeRule
+    Simulation o-- CellGrid
+    Simulation o-- AutomatonRule
+    Simulation *-- StepTimer
+    Simulation *-- PopulationHistory
+    PatternLibrary o-- Pattern
+    LabController --> Simulation
+    LabController --> PatternLibrary
+    LabController *-- RuleCatalog
+    LabController *-- RuleEditor
+    PygameView --> LabController
+    PygameView *-- Layout
+    PygameView *-- "many" Widget
+    Widget ..> Painter : draws with
+    Widget <|.. Button
+    Widget <|.. Slider
+    Widget <|.. Dropdown
+    Widget <|.. GridWidget
+    Widget <|.. Label
+```
 
 ## Responsibilities
 
 | Class | Module | Responsibility |
 |---|---|---|
-| `Grid` | `automata/grid.py` | Stores cell states; finds neighbors; applies the boundary rule (`Boundary.WRAP` or `Boundary.DEAD`) |
-| `AutomatonRule` | `automata/rules.py` | Abstract base: `next_state(alive, neighbors) -> bool` |
-| `LifeLikeRule` | `automata/rules.py` | Birth and survival sets, parsed from B/S notation such as `B3/S23` |
-| `Simulation` | `automata/simulation.py` | Advances generations; tracks generation count, population history, running/paused state and speed |
-| `Pattern`, `PatternLibrary` | `automata/patterns.py` | Named starting configurations stored as cell offsets |
-| `PygameView` | `ui/pygame_view.py` | Draws the grid and control panel; turns clicks and keys into `Simulation` calls |
+| `CellGrid` | `automata/interfaces.py` | Interface: what the simulation needs from any grid |
+| `Grid` | `automata/grid.py` | Store cell states in a NumPy array, retrieve neighbors |
+| `Boundary` | `automata/grid.py` | Decide what lies beyond the edges (`resolve`, `pad`) |
+| `AutomatonRule` | `automata/rules.py` | Interface: define state-transition behaviour |
+| `LifeLikeRule` | `automata/rules.py` | Implement configurable birth and survival conditions (`B3/S23`) |
+| `Simulation` | `automata/simulation.py` | Advance generations; track generation and run state; offer read-only state to front ends |
+| `StepTimer` | `automata/timing.py` | Turn elapsed time into whole steps at a clamped rate |
+| `PopulationHistory` | `automata/timing.py` | Keep a bounded record of population per generation |
+| `Pattern`, `PatternLibrary` | `automata/patterns.py` | Provide predefined starting configurations |
+| `LabController` | `ui/controller.py` | Application commands and state: selected pattern, rule list, custom-rule typing, status messages |
+| `RuleCatalog`, `RuleEditor` | `ui/controller.py` | The choosable rules (presets plus capped custom rules); text entry of a new rule |
+| `PygameView` | `ui/pygame_view.py` | Build the widgets, route events, run the frame loop |
+| `Widget` and its implementations | `ui/widgets.py` | Each control handles its own mouse input and draws itself |
+| `Layout`, `Column` | `ui/layout.py` | Window geometry, computed from the grid size |
+| `Painter` | `ui/painter.py` | Theme colours and fonts, text fitting and drawing |
 
-## Design decisions
+## How one generation happens
 
-### Cells are array entries, not objects
+```
+Simulation.step()
+  1. counts = grid.neighbor_counts()           # from the current generation
+  2. next   = rule.apply(grid.cells, counts)   # a brand-new array
+  3. grid.set_cells(next)                      # replaces every cell at once
+  4. generation += 1; history.record(population)
+```
 
-The earlier prototypes (the Pygame project and the Colab notebook) gave
-every cell its own `Cell` object, holding a `state`, a `color` and a
-`clickable` flag, inside a NumPy array of `dtype=object`. This version
-stores the whole grid as a single `numpy.ndarray` of `bool`.
+Each frame, `PygameView.run()` calls `Simulation.update(elapsed_seconds)`.
+The simulation asks its `StepTimer` how many steps are due, runs them, and
+pauses itself if the grid dies out or stops changing (unless `auto_pause`
+is off).
 
-That was a deliberate choice:
+## Interfaces and coupling
+
+This structure came out of a design review of the first version. The
+review looked for overloaded classes and for code that depended on another
+class's internals.
+
+| Problem in the first version | Change |
+|---|---|
+| `PygameView` was a 635-line god object: layout maths, widget construction, key map, mouse routing, application state (selected pattern, rule list, typed text, messages), all drawing, and the main loop | Split by responsibility: `LabController` (state and commands, no Pygame), `Layout`, `Painter`, the widgets, and the key bindings as data. `PygameView` now only wires these together (about 270 lines, much of it the widget list) |
+| The view reached through `Simulation` into `Grid` (`sim.grid.get`, `.shape`, `.boundary`, `.cells`) in eight places | `Simulation` offers read-only properties (`cells`, `shape`, `boundary`, `population`, `is_alive`, `live_cells`), and front ends use only those |
+| `Simulation` depended on the concrete `Grid` class | `Simulation` depends on the `CellGrid` protocol. A test runs a completely different set-based `SparseGrid` through the unchanged engine and gets identical results |
+| `Grid` branched on the boundary type in two separate methods | Each `Boundary` member carries its own `resolve` and `pad` behaviour, so `Grid` doesn't branch at all. A new boundary type would touch one place |
+| `Simulation.update()` mixed timekeeping, stepping, the catch-up cap and auto-pause | `StepTimer` owns time and `PopulationHistory` owns statistics. `update()` is now six lines, and auto-pause is a switch |
+| Widgets called back into the view to draw text, and read the global mouse position | Widgets share one `Widget` protocol, draw through a `Painter`, receive the mouse position as an argument, and talk to the rest of the program only through callables they're given |
+| Mouse routing was a hand-written chain of special cases (open menu? grid? slider? buttons?) | One loop: a widget that `captures_input` (an open menu) gets the click first and alone; otherwise each widget is offered the click in order until one accepts it |
+| Keyboard handling was a dictionary of lambdas rebuilt on every key press | `KEY_BINDINGS` maps keys to controller method names and arguments. A test checks that every binding names a real method |
+| `main.py` contained a special case keyed on the glider gun's name | `main.py` decides where the starting pattern goes; `LabController.place_pattern(origin=...)` places it |
+
+Each interface is a seam for a likely future change:
+
+| Interface | What it lets you change without touching the rest |
+|---|---|
+| `CellGrid` | Storage: sparse, bit-packed, GPU, or unbounded grids |
+| `AutomatonRule` | Rules: new rule families, faster implementations |
+| `Boundary` | Edge behaviour: mirrored or fixed-alive edges |
+| `StepTimer` | Timing: fixed-step replay, frame-locked stepping |
+| `LabController` | Front end: a web, terminal or notebook UI can drive the same commands |
+| `Widget` | Controls: add a control by writing one class and adding it to the list |
+| `KEY_BINDINGS` | Keyboard layout: rebind keys or load them from a file |
+
+## Design questions
+
+### Why is the simulation engine independent of the graphical interface?
+
+- **Testing.** The engine and the controller are tested quickly, with no
+  window. The engine tests (`test_grid`, `test_rules`, `test_simulation`,
+  `test_engine`, `test_interfaces`, `test_timing`) import only NumPy. The
+  Pygame tests run with a hidden display.
+- **One reason to change per module.** Rendering changes (colours,
+  layout, a different toolkit) don't touch the rules. Rule changes don't
+  touch rendering. The original project mixed the two: grid state was kept
+  twice, once as `Cell` objects and once as two lists of pixel coordinates,
+  and the event loop copied between them every generation.
+- **Reuse.** The same `Simulation` drives the window, the demo recorder
+  (`scripts/record_demo.py`), the benchmark, and plain scripts. The same
+  `LabController` would serve a different front end.
+- **Time is a model concern.** The original loop called `time.sleep()`
+  between generations, which also froze input handling. Now the view never
+  waits. It reports elapsed time, and the simulation's `StepTimer` decides
+  how many generations that is worth.
+
+### How can new automata rules be introduced without modifying the simulation loop?
+
+`Simulation.step()` doesn't contain a single rule condition. It hands the
+current states and neighbor counts to `self.rule.apply()` and stores what
+comes back. Anything that implements the `AutomatonRule` interface can be
+plugged in:
+
+1. **Any Life-like rule** is just data: `LifeLikeRule.from_notation("B36/S23")`.
+   The four presets are four instances of one class. A rule typed into the
+   interface at runtime becomes another. No code changes.
+2. **Any other two-state, eight-neighbor rule:** subclass `AutomatonRule`
+   and write the one-cell `next_state(alive, neighbors)`. The base class
+   provides a generic `apply()`. The tests include a `Parity` rule built
+   this way.
+3. **For speed,** override `apply()` with a vectorised version, as
+   `LifeLikeRule` does. Tests check that the fast path matches the simple
+   path for every preset.
+
+This is the Strategy pattern: the simulation is the context and the rule
+is the interchangeable strategy. Rules with more than two states (Brian's
+Brain, Wireworld) would need a wider interface, such as integer states and
+counts per state, but the loop itself would stay the same.
+
+### Why individual cell objects or array-based storage?
+
+**Array-based storage.** Both earlier prototypes gave every cell a `Cell`
+object (`state`, `color`, `clickable`) inside a NumPy array of
+`dtype=object`. This version stores the grid as one `ndarray` of `bool`.
 
 - **A cell has no behaviour of its own.** Its next state depends on its
-  neighbors and the rule, both of which live outside it. An object that only
-  wraps one boolean adds indirection and no encapsulation.
+  neighbors and the rule, both of which live outside it. An object that
+  only wraps one boolean adds indirection without encapsulating anything.
 - **The rest of the old `Cell` belonged elsewhere.** `color` is a
-  presentation concern and now lives in the view. `clickable` was UI state
-  (whether input was accepted), which the view derives from whether the
-  simulation is running.
-- **Updates must be simultaneous.** Every cell's next state has to be
-  computed from the *current* generation. With mutable cell objects that
-  means a second pass or a "pending changes" list. The old code kept a
-  `cells_to_update` list for this. With arrays, the next generation is a
-  new array computed from the old one, so this kind of bug can't happen.
-- **Speed.** Counting neighbors for the whole grid takes eight shifted
-  array additions (`np.roll` for wrapped edges, a zero-padded slice for dead
-  edges) instead of eight Python lookups per cell. A step on a 48×64 grid
-  takes microseconds, which leaves the frame budget for drawing.
+  presentation detail and now lives in the widgets. `clickable` was
+  interface state, which follows from whether the simulation is running.
+- **Synchronous updates come for free** (see below).
+- **Speed and memory.** One byte per cell instead of a Python object of
+  roughly 50 bytes plus a pointer. Whole-grid operations also run in
+  compiled code. The benchmark below measures the difference.
 
-Objects are kept where they model something with real behaviour or
-variation: the *rule* (several interchangeable implementations), the
-*grid* (boundary policy and neighborhood logic), the *simulation* (its own
-state machine) and the *view*. Object-oriented design is about putting
-responsibilities in the right place. It does not require every conceptual
-noun to be a class.
+Objects are kept where something has real behaviour or real variation:
+rules, grids (behind `CellGrid`), boundaries, the timer, the simulation's
+state machine, and the interface widgets. Object-oriented design is about
+putting responsibilities in the right place. It does not require every
+conceptual noun to become a class.
 
-`Grid` still has scalar methods (`get`, `set`, `toggle`, `neighbors`,
-`live_neighbor_count`) for clarity and for the UI. The tests check that the
-vectorised `neighbor_counts()` agrees with the scalar
-`live_neighbor_count()` for both boundary types.
+The storage choice is also no longer locked in: `Simulation` depends on
+`CellGrid`, not on the NumPy array. `tests/test_interfaces.py` runs a
+set-of-live-cells grid through the unchanged engine.
 
-### Rules are objects, so the engine has no rule logic in it
+### How do boundary conditions affect the simulation?
 
-`Simulation.step()` does three things: count neighbors, ask the rule for the
-next states, and store them. It contains no `== 3` or `in (2, 3)`
-anywhere. Conway's Life, HighLife, Seeds and Day & Night are four
-`LifeLikeRule` instances, and any B/S string the user types becomes a fifth
-one at runtime.
+A finite grid has to decide what lies beyond its edges. `Boundary` offers
+two choices:
 
-`AutomatonRule.apply()` has a generic default that evaluates `next_state`
-for every cell, so a new subclass only needs to write the one-cell rule.
-`LifeLikeRule` overrides `apply` with a vectorised `np.isin` version. A
-test checks that the fast and simple paths agree for every preset.
+- **`WRAP` (toroidal).** The top edge touches the bottom and the left
+  touches the right. Every cell has exactly eight neighbors and the grid
+  has no special places. A glider leaving one side reappears on the
+  opposite side, and a gun's gliders eventually loop round and hit the gun.
+  The results can depend on the grid size: a glider on an 8×8 torus is back
+  where it started after 32 generations.
+- **`DEAD` (fixed).** Everything outside the grid is permanently dead.
+  Edge cells have five neighbors and corner cells three. Patterns get cut
+  off: a blinker touching the edge loses a cell and dies, and a glider
+  crashes into a corner and becomes a block. This approximates an infinite
+  plane only while the pattern stays away from the edges.
 
-### Boundaries belong to the grid
+In code, a boundary does two things, and both are methods on the
+`Boundary` member itself. `resolve()` maps an out-of-range coordinate
+(wrap with `%`, or treat it as dead). `pad()` puts a one-cell border
+around the array before neighbors are counted: a copy of the opposite
+edge, or zeros. The rules and the simulation are unaware of either, and
+the boundary can be switched mid-run.
 
-Wrapping (toroidal) and dead (bounded) edges change only how a coordinate
-maps onto storage and how neighbors are counted. Both of those are `Grid`
-responsibilities, so the `Simulation` and the rules don't know which
-boundary is in use. The boundary can be switched mid-run.
+### How do you ensure that generation updates are synchronous?
 
-### Time belongs to the simulation, not the view
+Every cell's next state must come from the previous generation. A
+nested-loop version that writes into the grid while it is still reading
+neighbors is a classic bug. The original project avoided it with a
+`cells_to_update` list and a second pass.
 
-The original game loop called `time.sleep()` between generations, which
-also froze input handling. Now the view calls
-`Simulation.update(elapsed_seconds)` once per frame and keeps rendering at
-60 fps. The simulation turns elapsed time into a number of generations at
-its current speed (0.5–60 generations per second). It caps catch-up work
-after a stall, and pauses itself when the grid dies out or becomes a still
-life.
+Here the structure rules it out:
 
-### Patterns are data
+1. `neighbor_counts()` computes the counts for **every** cell into a new
+   array before anything changes.
+2. `rule.apply()` is a pure function. It returns a **new** array and never
+   writes to its inputs.
+3. `grid.set_cells()` replaces all states in one assignment.
+4. `Grid.cells` is a **read-only** view, so a rule can't write into the
+   grid by accident.
 
-Each preset is a plaintext drawing (`.O.` / `..O` / `OOO`) converted into a
-frozen set of offsets. Adding a pattern takes one entry and no code. Patterns
-record the rule they're known for (for example, the Replicator needs
-HighLife), and the UI shows a tip when you place one under a different rule.
+The tests prove this rather than assert it (`tests/test_engine.py`):
+
+- The engine is compared generation by generation with a deliberately
+  plain reference implementation that only reads from a frozen copy. This
+  covers every preset rule and both boundaries.
+- An in-place (wrong) implementation is shown to give a different answer
+  for the blinker, so the comparison can actually catch the bug.
+- A spy rule records the arrays it receives and checks that the grid
+  hasn't changed while the rule is deciding.
+
+### What would need to change to support significantly larger grids?
+
+Measured on this engine (below), one generation of a 2048×2048 grid
+(4 million cells) takes about 20 ms. So the engine scales well into
+millions of cells. What breaks first is everything around it:
+
+| Area | Today | For much larger grids |
+|---|---|---|
+| Display | Every cell drawn at a fixed pixel size, so the window is as big as the grid | A viewport with zoom and pan inside `GridWidget`. Draw only visible cells, scaling one image (already done) and dropping grid lines when zoomed out |
+| Step rate | One step costs O(cells); `StepTimer` allows up to 10 steps per frame | A lower catch-up cap at large sizes, or run the simulation on a background thread so drawing stays smooth |
+| Extra passes per step | `step()` also compares old and new grids (for auto-pause) and counts the population | Fold these into one pass, or compute them every *n* generations |
+| Counting neighbors | Eight array additions | A single 2-D convolution (`scipy.signal`), Numba, or a GPU with CuPy (a drop-in for NumPy), as a new `CellGrid` |
+| Memory | 1 byte per cell, plus temporaries | Bit-packing (8 cells per byte) and in-place buffers that swap each step |
+| Sparse or unbounded worlds | Fixed rectangle | A `CellGrid` that stores only live cells (`tests/test_interfaces.py` has a small one), or Hashlife, which memoises repeated regions and can jump billions of generations for structured patterns |
+
+Because each of these sits behind an interface (`CellGrid`, `StepTimer`,
+`Widget`), none of them would change `Simulation.step()`, any
+`AutomatonRule`, or the controller.
+
+## Optional extension: nested loops versus NumPy
+
+`scripts/benchmark.py` times one generation of Conway's Life (wrapping
+edges, 35% density) three ways, after checking that all three produce
+identical grids for 30 generations:
+
+1. **Object cells:** a NumPy array of `Cell` objects updated with nested
+   loops and a two-pass flip list, as in the original Pygame project.
+2. **Nested loop:** lists of booleans read from the previous generation,
+   with row references hoisted out of the inner loop.
+3. **Vectorised:** this engine, `Simulation.step()`.
+
+Results from a 4-core x86-64 cloud container with Python 3.13 (times per
+generation, lower is better):
+
+| Grid | Cells | Object cells | Nested loop | NumPy | NumPy vs nested loop |
+|---:|---:|---:|---:|---:|---:|
+| 32×32 | 1,024 | 926 µs | 204 µs | 52 µs | 4× |
+| 64×64 | 4,096 | 3.8 ms | 649 µs | 54 µs | 12× |
+| 128×128 | 16,384 | 15.7 ms | 2.7 ms | 105 µs | 25× |
+| 256×256 | 65,536 | 61.4 ms | 10.3 ms | 275 µs | 38× |
+| 512×512 | 262,144 | 313.5 ms | 44.9 ms | 985 µs | 46× |
+| 1024×1024 | 1,048,576 | – | – | 4.9 ms | – |
+| 2048×2048 | 4,194,304 | – | – | 20.2 ms | – |
+
+What the numbers show:
+
+- **Everything is O(n) in the number of cells.** The difference is the
+  constant factor. The Python versions pay interpreter overhead for every
+  cell and every neighbor (about 170 ns per cell for the plain loop, about
+  1.2 µs per cell with objects). NumPy pays it once per array operation,
+  and the per-cell work runs in compiled loops at about 5 ns per cell.
+- **On tiny grids the gap is small,** because NumPy's fixed overhead of
+  about 50 µs per call dominates. The advantage grows with size until
+  memory bandwidth takes over.
+- **Objects are about 6× slower than plain booleans** even with the same
+  algorithm. That's the cost of an attribute lookup on a heap object for
+  each of eight neighbors, which supports the storage decision above.
+- **Profiling found a slow spot inside NumPy, too.** The first vectorised
+  rule tested set membership with `np.isin` and took 6.5 ms per call at
+  512×512. Replacing it with an 18-entry lookup table indexed by
+  `alive * 9 + neighbors` made the whole step about 5× faster, from 4.9 ms
+  to under 1 ms. Counting neighbors from one wrap-padded copy, rather than
+  eight `np.roll` copies, also helped a little. "Vectorised" is not
+  automatically fast: it still pays to measure.
+
+At the default 48×64 grid, a step takes about 60 µs, which leaves almost the
+whole 16 ms frame for drawing. The refactor into `StepTimer`,
+`PopulationHistory` and the `CellGrid` interface did not change these
+timings measurably.
+
+Run it yourself with `python scripts/benchmark.py`.
 
 ## Testing
 
-`tests/` exercises the model only, with no window:
-
-- **Grid:** boundary resolution, neighbor sets, vectorised and scalar counts
-  agree, randomisation is reproducible with a seeded generator.
-- **Rules:** full transition tables, notation parsing and validation,
-  Day & Night's inversion symmetry, a custom `AutomatonRule` subclass.
-- **Simulation:** known behaviour of real patterns, used as integration
-  tests. The block is still, the blinker, toad, beacon and pulsar have
-  their periods, a glider moves one diagonal cell every four generations and
-  laps a torus, Diehard vanishes at exactly generation 130, the Gosper gun
-  grows, and the Replicator copies itself under HighLife. Also covers
-  speed timing, auto-pause and population history.
-- **Patterns:** parsing and library lookups.
-
-Run them with `python -m pytest`.
+| File | What it covers |
+|---|---|
+| `tests/test_engine.py` | The engine behaviour table: empty grid, isolated cell, block, blinker, glider, wrapping and fixed boundaries, custom rules, synchronous updates, generation and population tracking |
+| `tests/test_interfaces.py` | `CellGrid`: a set-based `SparseGrid` runs through the unchanged engine with identical results |
+| `tests/test_grid.py` | Coordinates, boundary resolution, neighbor sets, vectorised versus scalar counts, seeded randomness |
+| `tests/test_rules.py` | Transition tables, B/S parsing and validation, Day & Night symmetry, vectorised versus scalar rule |
+| `tests/test_simulation.py` | Known patterns (oscillator periods, Diehard dies at generation 130, Gosper gun, HighLife replicator), speed, auto-pause, history |
+| `tests/test_timing.py` | `StepTimer` and `PopulationHistory` |
+| `tests/test_patterns.py` | Pattern parsing and library lookup |
+| `tests/test_controller.py` | Application commands without a display: placing and stamping patterns, rule catalogue and custom rules, boundaries |
+| `tests/test_view.py` | The window on a hidden display: buttons, keyboard, slider, menus, custom rule entry, drawing cells, Esc behaviour |
+| `tests/test_main.py` | Command-line options, the default launch, and clean errors for bad options |
