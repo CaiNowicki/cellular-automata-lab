@@ -160,7 +160,15 @@ class Grid:
     # Neighborhoods
     # ------------------------------------------------------------------ #
     def neighbors(self, row: int, col: int) -> list:
-        """Coordinates of the (up to eight) neighbors of a cell."""
+        """Coordinates of a cell's neighbor positions, one per offset.
+
+        With WRAP edges there are always eight positions. On a grid smaller
+        than 3 in some direction, several positions land on the same cell,
+        and on a grid 1 cell wide or tall some land on the cell itself.
+        Repeats are kept: neighbors are counted by position, which matches
+        the infinite plane tiled with copies of this grid. With DEAD edges,
+        positions off the grid are dropped and the rest are distinct.
+        """
         result = []
         for dr, dc in MOORE_OFFSETS:
             resolved = self._resolve(row + dr, col + dc)
@@ -179,6 +187,10 @@ class Grid:
         the border is a copy of the opposite edge, so cells see across it.
         For a DEAD boundary the border is all zeros, so nothing leaks around
         the edges.
+
+        Counts are by position, as in ``neighbors()``: on a very small
+        wrapped grid one cell can be counted more than once. On a 1x1 torus,
+        for example, a live cell has 8 live neighbors (itself, 8 times).
         """
         padded = self.boundary.pad(self._cells.view(np.uint8))
         counts = np.zeros(self.shape, dtype=np.uint8)
