@@ -6,12 +6,13 @@ from dataclasses import dataclass
 
 import pygame
 
+# Sizes in pixels.
 PANEL_WIDTH = 240
 HEADER_HEIGHT = 52
 FOOTER_HEIGHT = 30
 PADDING = 14
 CONTROL_HEIGHT = 30
-MIN_BODY_HEIGHT = 560
+MIN_BODY_HEIGHT = 560   # tall enough for every panel control on a small grid
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class Layout:
 
     @classmethod
     def for_grid(cls, rows: int, cols: int, cell_size: int) -> "Layout":
+        """Size the window to fit the grid at ``cell_size`` pixels per cell."""
         grid_w, grid_h = cols * cell_size, rows * cell_size
         body_h = max(grid_h, MIN_BODY_HEIGHT)
         width = grid_w + PANEL_WIDTH
@@ -51,7 +53,11 @@ class Layout:
 
 
 class Column:
-    """Hands out rectangles stacked top to bottom inside a region."""
+    """Hands out rectangles stacked top to bottom inside a region.
+
+    Each call moves a cursor (``y``) down, so controls can be laid out in
+    the order they appear without computing any positions by hand.
+    """
 
     def __init__(self, region: pygame.Rect, padding: int = PADDING, top: int = 12) -> None:
         self.left = region.left + padding
@@ -59,13 +65,14 @@ class Column:
         self.y = region.top + top
 
     def take(self, height: int, gap: int = 8) -> pygame.Rect:
+        """A full-width rectangle, followed by ``gap`` pixels of space."""
         rect = pygame.Rect(self.left, self.y, self.width, height)
         self.y += height + gap
         return rect
 
     def split(self, height: int, parts: int, gap: int = 8,
               spacing: int = 8) -> list:
-        """A row of ``parts`` equal rectangles."""
+        """A row of ``parts`` equal rectangles, ``spacing`` pixels apart."""
         width = (self.width - spacing * (parts - 1)) // parts
         rects = [pygame.Rect(self.left + i * (width + spacing), self.y, width, height)
                  for i in range(parts)]
@@ -73,4 +80,5 @@ class Column:
         return rects
 
     def skip(self, amount: int) -> None:
+        """Leave ``amount`` pixels of empty space."""
         self.y += amount

@@ -14,10 +14,12 @@ from typing import Optional, Tuple
 from automata import Boundary, Grid, PatternLibrary, Simulation, get_rule
 from ui.controller import LabController  # no pygame import, unlike ui.pygame_view
 
+# Opens with something moving straight away: a gun firing gliders.
 DEFAULT_PATTERN = "Gosper glider gun"
 
 
 def _positive_int(text: str) -> int:
+    """argparse type: an integer of at least 1."""
     value = int(text)
     if value < 1:
         raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
@@ -25,6 +27,7 @@ def _positive_int(text: str) -> int:
 
 
 def _density(text: str) -> float:
+    """argparse type: a probability between 0 and 1."""
     value = float(text)
     if not 0.0 <= value <= 1.0:
         raise argparse.ArgumentTypeError(f"must be between 0 and 1, got {value}")
@@ -32,6 +35,7 @@ def _density(text: str) -> float:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """The command-line options. See ``python main.py --help``."""
     parser = argparse.ArgumentParser(description="Interactive cellular automata simulator")
     parser.add_argument("--rows", type=_positive_int, default=48)
     parser.add_argument("--cols", type=_positive_int, default=64)
@@ -105,6 +109,7 @@ def build_controller(args: argparse.Namespace) -> LabController:
 
 
 def main(argv=None) -> None:
+    """Parse options, build the model and controller, and open the window."""
     args = parse_args(argv)
     controller = build_controller(args)
     from ui.pygame_view import PygameView  # pygame is only needed for the window

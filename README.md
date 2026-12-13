@@ -122,7 +122,8 @@ cellular-automata-lab/
 │   ├── rules.py            AutomatonRule, LifeLikeRule, presets
 │   ├── simulation.py       Simulation
 │   ├── timing.py           StepTimer, PopulationHistory
-│   └── patterns.py         Pattern, PatternLibrary
+│   ├── patterns.py         Pattern, PatternLibrary
+│   └── types.py            Coordinate type alias
 ├── ui/
 │   ├── controller.py       LabController, RuleCatalog, RuleEditor (no Pygame)
 │   ├── pygame_view.py      PygameView, KEY_BINDINGS

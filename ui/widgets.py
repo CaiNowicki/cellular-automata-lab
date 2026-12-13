@@ -14,6 +14,8 @@ from typing import Callable, List, Optional, Protocol, Tuple, Union, runtime_che
 import numpy as np
 import pygame
 
+from automata.types import Coordinate
+
 from .painter import (
     ACCENT,
     ALIVE,
@@ -29,14 +31,15 @@ from .painter import (
     Painter,
 )
 
-Point = Tuple[int, int]
-Cell = Tuple[int, int]
+Point = Tuple[int, int]   # a pixel position (x, y), unlike a (row, col) Coordinate
+# Text that is either fixed or computed afresh every frame (a callable).
 Text = Union[str, Callable[[], str]]
 
-LEFT, RIGHT = 1, 3
+LEFT, RIGHT = 1, 3   # pygame mouse button numbers
 
 
 def _resolve(text: Text) -> str:
+    """The current string for a ``Text``."""
     return text() if callable(text) else text
 
 
@@ -47,9 +50,11 @@ class Widget(Protocol):
     def mouse_down(self, pos: Point, button: int) -> bool:
         """Handle a press. Return True if this widget used it."""
 
-    def mouse_move(self, pos: Point) -> None: ...
+    def mouse_move(self, pos: Point) -> None:
+        """Track the pointer (used by drags). Every widget sees every move."""
 
-    def mouse_up(self, pos: Point) -> None: ...
+    def mouse_up(self, pos: Point) -> None:
+        """End any drag. Every widget sees every release."""
 
     @property
     def captures_input(self) -> bool:
@@ -58,7 +63,8 @@ class Widget(Protocol):
     def release(self) -> None:
         """Give up a capture (for example, close an open menu)."""
 
-    def draw(self, painter: Painter, mouse: Point) -> None: ...
+    def draw(self, painter: Painter, mouse: Point) -> None:
+        """Draw the widget; ``mouse`` is the pointer position, for hover effects."""
 
     def draw_overlay(self, painter: Painter, mouse: Point) -> None:
         """Draw anything that must appear above every other widget."""
@@ -124,6 +130,8 @@ class MessageBox(BaseWidget):
 
 
 class Button(BaseWidget):
+    """A clickable box. ``active`` highlights it (Play while running, Wrap/Dead)."""
+
     def __init__(self, label: Text, rect: pygame.Rect, on_click: Callable[[], object],
                  active: Callable[[], bool] = lambda: False) -> None:
         self.label = label
@@ -149,7 +157,11 @@ class Button(BaseWidget):
 
 
 class Slider(BaseWidget):
-    """A horizontal slider over a logarithmic range."""
+    """A horizontal slider over a logarithmic range.
+
+    Logarithmic, so that equal distances along the track multiply the value
+    by equal factors: 1 to 2 generations/s gets as much room as 30 to 60.
+    """
 
     def __init__(self, rect: pygame.Rect, low: float, high: float,
                  get: Callable[[], float], set_: Callable[[float], None]) -> None:
@@ -161,10 +173,12 @@ class Slider(BaseWidget):
         self.dragging = False
 
     def fraction(self) -> float:
+        """Where the current value sits along the track, from 0 to 1."""
         value = min(self.high, max(self.low, self.get()))
         return math.log(value / self.low) / math.log(self.high / self.low)
 
     def value_at(self, x: int) -> float:
+        """The value for a pixel x position (the inverse of ``fraction``)."""
         t = (x - self.rect.left) / max(1, self.rect.width)
         t = min(1.0, max(0.0, t))
         return self.low * (self.high / self.low) ** t
@@ -200,7 +214,11 @@ class Slider(BaseWidget):
 
 
 class Dropdown(BaseWidget):
-    """A box showing the current choice; clicking it opens a list."""
+    """A box showing the current choice; clicking it opens a list.
+
+    ``label_override`` can replace the box's text, as the rule menu does to
+    show a custom rule while it is being typed.
+    """
 
     ITEM_HEIGHT = 24
 
@@ -224,6 +242,11 @@ class Dropdown(BaseWidget):
         self.open = False
 
     def item_rects(self) -> List[pygame.Rect]:
+        """Screen rectangles for the open list's items, top to bottom.
+
+        If there are more options than fit inside ``bounds``, only the
+        first ones that fit are shown.
+        """
         count = len(self.options())
         max_items = max(1, self.bounds.height // self.ITEM_HEIGHT)
         count = min(count, max_items)
@@ -273,7 +296,7 @@ class Dropdown(BaseWidget):
 
 
 class Sparkline(BaseWidget):
-    """A small line chart of recent values."""
+    """A small line chart of recent values, scaled to the largest one shown."""
 
     def __init__(self, rect: pygame.Rect, values: Callable[[], List[int]]) -> None:
         self.rect = rect
@@ -301,17 +324,17 @@ class GridWidget(BaseWidget):
 
     def __init__(self, rect: pygame.Rect, cell_size: int,
                  cells: Callable[[], np.ndarray],
-                 on_paint: Callable[[Cell, bool], None],
-                 on_stamp: Callable[[Cell], None]) -> None:
+                 on_paint: Callable[[Coordinate, bool], None],
+                 on_stamp: Callable[[Coordinate], None]) -> None:
         self.rect = rect
         self.cell_size = cell_size
         self.cells = cells
         self.on_paint = on_paint
         self.on_stamp = on_stamp
         self._paint_value: Optional[bool] = None
-        self._last: Optional[Cell] = None
+        self._last: Optional[Coordinate] = None
 
-    def cell_at(self, pos: Point) -> Optional[Cell]:
+    def cell_at(self, pos: Point) -> Optional[Coordinate]:
         """Map a pixel position to a (row, col) cell, or None if off-grid."""
         if not self.rect.collidepoint(pos):
             return None
@@ -342,7 +365,7 @@ class GridWidget(BaseWidget):
         self._paint_value = None
         self._last = None
 
-    def _paint(self, cell: Cell) -> None:
+    def _paint(self, cell: Coordinate) -> None:
         if cell != self._last:
             self.on_paint(cell, self._paint_value)
             self._last = cell

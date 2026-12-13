@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from automata import CONWAY, Boundary, Grid, Simulation  # noqa: E402
 
+# The eight Moore-neighborhood offsets, as (row, col).
 OFFSETS = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if (dr, dc) != (0, 0)]
 
 
@@ -32,11 +33,15 @@ OFFSETS = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if (dr, dc) != (0,
 # 1. One object per cell (the original design)
 # --------------------------------------------------------------------- #
 class Cell:
+    """One cell as an object, as in the original project."""
+
     def __init__(self, state: bool = False) -> None:
         self.state = state
 
 
 class ObjectGrid:
+    """A NumPy object array of ``Cell``s, stepped with Python loops."""
+
     def __init__(self, states: np.ndarray) -> None:
         self.n_rows, self.n_cols = states.shape
         self.grid = np.empty(states.shape, dtype=object)
@@ -45,6 +50,7 @@ class ObjectGrid:
                 self.grid[r, c] = Cell(bool(states[r, c]))
 
     def step(self) -> None:
+        """First pass: find the cells that change. Second pass: flip them."""
         to_flip = []
         for r in range(self.n_rows):
             for c in range(self.n_cols):
@@ -59,6 +65,7 @@ class ObjectGrid:
             cell.state = not cell.state
 
     def states(self) -> np.ndarray:
+        """The cell states as a boolean array, for comparison."""
         return np.vectorize(lambda cell: cell.state, otypes=[bool])(self.grid)
 
 
@@ -66,6 +73,10 @@ class ObjectGrid:
 # 2. Nested loops over plain booleans
 # --------------------------------------------------------------------- #
 def nested_loop_step(cells: list) -> list:
+    """One Conway generation on a list of lists, returning a new list.
+
+    Index -1 wraps in Python, so only the right and bottom edges need ``%``.
+    """
     rows, cols = len(cells), len(cells[0])
     result = [[False] * cols for _ in range(rows)]
     for r in range(rows):
@@ -83,6 +94,7 @@ def nested_loop_step(cells: list) -> list:
 # Harness
 # --------------------------------------------------------------------- #
 def seconds_per_step(step, min_time: float = 0.3, max_steps: int = 2000) -> float:
+    """Average time of one call to ``step``, run for at least ``min_time`` s."""
     step()  # warm-up
     steps, start = 0, time.perf_counter()
     while True:
@@ -94,6 +106,7 @@ def seconds_per_step(step, min_time: float = 0.3, max_steps: int = 2000) -> floa
 
 
 def check_agreement(size: int = 40, generations: int = 30) -> None:
+    """Fail loudly if the three implementations ever disagree."""
     states = np.random.default_rng(0).random((size, size)) < 0.35
     objects = ObjectGrid(states)
     loop = states.tolist()
@@ -107,6 +120,7 @@ def check_agreement(size: int = 40, generations: int = 30) -> None:
 
 
 def fmt(seconds: float | None) -> str:
+    """A duration in s, ms or µs; "–" for a size that was skipped."""
     if seconds is None:
         return "–"
     if seconds >= 1:
@@ -117,6 +131,7 @@ def fmt(seconds: float | None) -> str:
 
 
 def main(argv=None) -> None:
+    """Check agreement, then print a Markdown table of timings."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--sizes", type=int, nargs="+",
                         default=[32, 64, 128, 256, 512, 1024, 2048])

@@ -1,3 +1,5 @@
+"""StepTimer (time to steps) and PopulationHistory (bounded record)."""
+
 import math
 
 import pytest

@@ -1,3 +1,5 @@
+"""The Simulation: stepping, run control, auto-pause and edits."""
+
 import numpy as np
 import pytest
 

@@ -1,3 +1,5 @@
+"""Pattern parsing and the built-in pattern library."""
+
 import pytest
 
 from automata.patterns import Pattern, PatternLibrary

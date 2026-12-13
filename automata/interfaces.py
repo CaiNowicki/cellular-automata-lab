@@ -13,8 +13,7 @@ from typing import Iterable, Optional, Protocol, Set, Tuple, runtime_checkable
 import numpy as np
 
 from .grid import Boundary
-
-Coordinate = Tuple[int, int]
+from .types import Coordinate
 
 
 @runtime_checkable
